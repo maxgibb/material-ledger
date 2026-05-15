@@ -1,0 +1,524 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+  <title>Material Passport Reader — Polygon</title>
+
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link href="https://fonts.googleapis.com/css2?family=Share+Tech+Mono&family=Barlow:wght@300;400;600;700&display=swap" rel="stylesheet">
+
+  <script src="https://cdn.jsdelivr.net/npm/ethers@5.7.2/dist/ethers.umd.min.js"></script>
+  <script src="https://unpkg.com/html5-qrcode@2.3.8/html5-qrcode.min.js"></script>
+
+  <style>
+    :root {
+      --bg:       #0b0e13;
+      --panel:    #111620;
+      --border:   #1e2a3a;
+      --amber:    #f5a623;
+      --amber-dim:#a06a10;
+      --green:    #39d98a;
+      --red:      #ff5a5a;
+      --text:     #c8d6e8;
+      --muted:    #4a6080;
+      --mono:     'Share Tech Mono', monospace;
+      --sans:     'Barlow', sans-serif;
+    }
+
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+    body {
+      background: var(--bg);
+      color: var(--text);
+      font-family: var(--sans);
+      min-height: 100vh;
+      overflow-x: hidden;
+    }
+
+    body::before {
+      content: '';
+      position: fixed; inset: 0;
+      background-image:
+        linear-gradient(rgba(245,166,35,0.03) 1px, transparent 1px),
+        linear-gradient(90deg, rgba(245,166,35,0.03) 1px, transparent 1px);
+      background-size: 40px 40px;
+      pointer-events: none;
+      z-index: 0;
+    }
+
+    #app {
+      position: relative;
+      z-index: 1;
+      max-width: 860px;
+      margin: 0 auto;
+      padding: 2rem 1.5rem 4rem;
+    }
+
+    header {
+      display: flex;
+      align-items: flex-start;
+      gap: 1.2rem;
+      margin-bottom: 2.5rem;
+      padding-bottom: 1.5rem;
+      border-bottom: 1px solid var(--border);
+    }
+
+    .logo {
+      width: 44px; height: 44px;
+      border: 2px solid var(--amber);
+      display: flex; align-items: center; justify-content: center;
+      flex-shrink: 0;
+      animation: pulse 3s ease-in-out infinite;
+    }
+    .logo svg { width: 22px; height: 22px; fill: var(--amber); }
+
+    @keyframes pulse {
+      0%,100% { box-shadow: 0 0 6px var(--amber-dim); }
+      50%     { box-shadow: 0 0 18px var(--amber); }
+    }
+
+    .header-text h1 {
+      font-family: var(--mono);
+      font-size: 1.15rem;
+      color: var(--amber);
+      letter-spacing: 0.1em;
+      text-transform: uppercase;
+    }
+    .header-text p {
+      font-size: 0.8rem;
+      color: var(--muted);
+      font-weight: 300;
+      letter-spacing: 0.05em;
+      margin-top: 2px;
+    }
+
+    .network-badge {
+      margin-left: auto;
+      font-family: var(--mono);
+      font-size: 0.7rem;
+      color: var(--green);
+      border: 1px solid var(--green);
+      padding: 4px 10px;
+      letter-spacing: 0.1em;
+      text-transform: uppercase;
+      white-space: nowrap;
+      flex-shrink: 0;
+    }
+
+    .panel {
+      background: var(--panel);
+      border: 1px solid var(--border);
+      padding: 1.5rem;
+      margin-bottom: 1.25rem;
+      position: relative;
+    }
+
+    .panel-label {
+      font-family: var(--mono);
+      font-size: 0.65rem;
+      color: var(--amber);
+      letter-spacing: 0.15em;
+      text-transform: uppercase;
+      margin-bottom: 1rem;
+      display: flex;
+      align-items: center;
+      gap: 0.5rem;
+    }
+    .panel-label::after {
+      content: ''; flex: 1; height: 1px; background: var(--border);
+    }
+
+    label {
+      display: block; font-size: 0.72rem; color: var(--muted);
+      letter-spacing: 0.08em; text-transform: uppercase; margin-bottom: 5px;
+    }
+
+    input[type="text"], textarea, select {
+      width: 100%; background: #0b0e13; border: 1px solid var(--border);
+      color: var(--text); font-family: var(--mono); font-size: 0.82rem;
+      padding: 10px 12px; outline: none; transition: border-color 0.2s;
+    }
+    input[type="text"]:focus, textarea:focus, select:focus { border-color: var(--amber); }
+    textarea { resize: vertical; min-height: 120px; }
+    select option { background: #111620; }
+
+    .field + .field { margin-top: 1rem; }
+    .row { display: flex; gap: 1rem; }
+    .row .field { flex: 1; }
+
+    .btn {
+      font-family: var(--mono); font-size: 0.8rem; letter-spacing: 0.12em;
+      text-transform: uppercase; padding: 11px 22px; border: none;
+      cursor: pointer; transition: all 0.15s;
+    }
+    .btn-primary { background: var(--amber); color: #0b0e13; font-weight: bold; }
+    .btn-primary:hover { background: #ffc040; }
+    .btn-primary:disabled { background: var(--amber-dim); color: #4a3010; cursor: not-allowed; }
+
+    .btn-outline { background: transparent; color: var(--amber); border: 1px solid var(--amber); }
+    .btn-outline:hover { background: rgba(245,166,35,0.08); }
+    .btn-sm { padding: 7px 14px; font-size: 0.72rem; }
+
+    #qr-toggle-row { display: flex; align-items: center; gap: 1rem; margin-bottom: 1rem; }
+    #qr-reader-wrap { display: none; margin-top: 0.75rem; }
+    #qr-reader-wrap.visible { display: block; }
+    #qr-reader { border: 1px solid var(--border) !important; background: #000 !important; }
+    #qr-reader video { border: none !important; }
+    #qr-reader__scan_region img { display: none; }
+    #qr-reader__dashboard_section_swaplink { color: var(--amber) !important; }
+    #qr-reader__status_span { color: var(--muted) !important; font-family: var(--mono) !important; font-size: 0.72rem !important; }
+
+    #status {
+      font-family: var(--mono); font-size: 0.75rem; padding: 9px 14px;
+      border-left: 3px solid var(--muted); color: var(--muted);
+      background: rgba(0,0,0,0.3); margin-bottom: 1.25rem; display: none;
+      white-space: pre-wrap; word-break: break-word;
+    }
+    #status.info  { border-color: var(--amber); color: var(--amber); display: block; }
+    #status.ok    { border-color: var(--green); color: var(--green);  display: block; }
+    #status.error { border-color: var(--red);   color: var(--red);    display: block; }
+    #status.loading { border-color: var(--amber); color: var(--amber); display: block; }
+    .blink { animation: blink 1s step-start infinite; }
+    @keyframes blink { 50% { opacity: 0; } }
+
+    #results { display: none; animation: fadeIn 0.4s ease; }
+    #results.visible { display: block; }
+    @keyframes fadeIn { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: translateY(0); } }
+
+    .result-grid {
+      display: grid; 
+      grid-template-columns: 1fr; /* Changed to a single, full-width column */
+      gap: 1px; 
+      background: var(--border); 
+      border: 1px solid var(--border);
+    }
+    .result-cell { background: var(--panel); padding: 1rem 1.1rem; }
+    .result-key {
+      font-family: var(--mono); font-size: 0.62rem; color: var(--amber);
+      letter-spacing: 0.12em; text-transform: uppercase; margin-bottom: 5px;
+    }
+    .result-val { font-family: var(--mono); font-size: 0.9rem; color: #e8f4ff; word-break: break-all; line-height: 1.4; }
+    .result-val.big { font-size: 1.4rem; color: var(--amber); font-weight: 400; }
+
+    #raw-output { display: none; margin-top: 1.25rem; }
+    #raw-output.visible { display: block; }
+    #raw-pre {
+      font-family: var(--mono); font-size: 0.75rem; color: #6a9ab0;
+      background: #070a0f; border: 1px solid var(--border); padding: 1rem;
+      overflow-x: auto; white-space: pre-wrap; word-break: break-word; max-height: 320px; overflow-y: auto;
+    }
+    #raw-pre::-webkit-scrollbar { width: 6px; height: 6px; }
+    #raw-pre::-webkit-scrollbar-track { background: #0b0e13; }
+    #raw-pre::-webkit-scrollbar-thumb { background: var(--border); }
+
+    footer { margin-top: 3rem; font-size: 0.68rem; color: var(--muted); font-family: var(--mono); letter-spacing: 0.08em; text-align: center; }
+    footer a { color: var(--amber-dim); text-decoration: none; }
+
+    @media (max-width: 560px) { .row { flex-direction: column; gap: 0; } header { flex-wrap: wrap; } .network-badge { margin-left: 0; width: 100%; } }
+  </style>
+</head>
+<body>
+<div id="app">
+
+  <header>
+    <div class="logo">
+      <svg viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg">
+        <path d="M3 3h18v4H3zm0 6h18v4H3zm0 6h18v4H3z" opacity=".3"/>
+        <path d="M12 1L3 6v12l9 5 9-5V6L12 1zm0 2.18L19 7.5v9L12 20.3 5 16.5v-9L12 3.18z"/>
+      </svg>
+    </div>
+    <div class="header-text">
+      <h1>EU Passport Reader</h1>
+      <p>On-chain building materials · Polygon Network</p>
+    </div>
+    <div class="network-badge" id="network-badge">● POLYGON</div>
+  </header>
+
+  <div class="panel">
+    <div class="panel-label">01 — Network</div>
+    <div class="row">
+      <div class="field">
+        <label>Chain</label>
+        <select id="network-select">
+          <option value="https://rpc.ankr.com/polygon">Polygon Mainnet (Ankr)</option>
+          <option value="https://polygon.llamarpc.com">Polygon Mainnet (Llama)</option>
+          <option value="https://1rpc.io/matic">Polygon Mainnet (1RPC)</option>
+          <option value="https://rpc-amoy.polygon.technology">Polygon Amoy (Testnet)</option>
+          <option value="custom">Custom RPC (Your own key)</option>
+        </select>
+      </div>
+      <div class="field" id="custom-rpc-field" style="display:none">
+        <label>Custom RPC URL</label>
+        <input type="text" id="custom-rpc" placeholder="https://..." />
+      </div>
+    </div>
+  </div>
+
+  <div class="panel">
+    <div class="panel-label">02 — Material Lookup</div>
+
+    <div id="qr-toggle-row">
+      <button class="btn btn-outline btn-sm" id="qr-btn" onclick="toggleQR()">⬛ Scan QR Code</button>
+      <span style="font-size:0.72rem;color:var(--muted)">or enter details manually below</span>
+    </div>
+
+    <div id="qr-reader-wrap"><div id="qr-reader"></div></div>
+
+    <div class="field" style="margin-top:0.75rem">
+      <label>Contract Address</label>
+      <input type="text" id="contract-address" placeholder="0x..." spellcheck="false" autocomplete="off" />
+    </div>
+
+    <div class="field" style="margin-top:1rem">
+      <label>Material Batch ID</label>
+      <input type="text" id="batch-id" placeholder="e.g. 101" />
+    </div>
+  </div>
+
+  <div class="panel" style="display:none;">
+    <textarea id="abi-input">[
+  "function owner() view returns (address)",
+  "function materials(uint256 batchId) view returns (string)"
+]</textarea>
+  </div>
+
+  <div id="status"></div>
+
+  <div style="display:flex; gap:1rem; align-items:center; margin-bottom:1.5rem; flex-wrap:wrap;">
+    <button class="btn btn-primary" id="read-btn" onclick="readContract()">▶ Read Ledger</button>
+    <button class="btn btn-outline btn-sm" id="raw-toggle" onclick="toggleRaw()" style="display:none">{ } Raw Output</button>
+  </div>
+
+  <div id="results">
+    <div class="panel">
+      <div class="panel-label">Decoded Blockchain Record</div>
+      <div class="result-grid" id="result-grid"></div>
+    </div>
+  </div>
+
+  <div id="raw-output">
+    <div class="panel">
+      <div class="panel-label">Raw JSON</div>
+      <pre id="raw-pre"></pre>
+    </div>
+  </div>
+
+  <footer>
+    Reads public view functions only — no wallet required · Data is immutable on Polygon
+  </footer>
+
+</div>
+
+<script>
+  let html5Qr = null;
+  let qrActive = false;
+
+  function toggleQR() {
+    const wrap = document.getElementById('qr-reader-wrap');
+    const btn  = document.getElementById('qr-btn');
+
+    if (!qrActive) {
+      wrap.classList.add('visible');
+      btn.textContent = '✕ Close Scanner';
+      qrActive = true;
+
+      html5Qr = new Html5Qrcode("qr-reader");
+      html5Qr.start(
+        { facingMode: "environment" },
+        { fps: 10, qrbox: { width: 260, height: 260 } },
+        (decoded) => {
+          let addr = decoded;
+          try {
+            const url = new URL(decoded);
+            addr = url.searchParams.get('contract') || url.searchParams.get('address') || decoded;
+            const batchId = url.searchParams.get('id') || url.searchParams.get('batch');
+            if (batchId) document.getElementById('batch-id').value = batchId;
+          } catch (_) {}
+
+          document.getElementById('contract-address').value = addr.trim();
+          setStatus('info', `QR decoded → Contract loaded`);
+          stopQR();
+        },
+        () => {}
+      ).catch(err => setStatus('error', 'Camera error: ' + err));
+    } else {
+      stopQR();
+    }
+  }
+
+  function stopQR() {
+    if (html5Qr) { html5Qr.stop().catch(() => {}); html5Qr = null; }
+    document.getElementById('qr-reader-wrap').classList.remove('visible');
+    document.getElementById('qr-btn').textContent = '⬛ Scan QR Code';
+    qrActive = false;
+  }
+
+  document.getElementById('network-select').addEventListener('change', function() {
+    const customField = document.getElementById('custom-rpc-field');
+    const badge = document.getElementById('network-badge');
+    if (this.value === 'custom') {
+      customField.style.display = 'block'; badge.textContent = '● CUSTOM RPC';
+    } else {
+      customField.style.display = 'none'; badge.textContent = this.value.includes('amoy') ? '● AMOY TESTNET' : '● POLYGON MAINNET';
+    }
+  });
+
+  window.addEventListener('DOMContentLoaded', () => {
+    const params = new URLSearchParams(window.location.search);
+    const addr = params.get('contract') || params.get('address');
+    const batchId = params.get('id') || params.get('batch');
+    if (addr) document.getElementById('contract-address').value = addr;
+    if (batchId) document.getElementById('batch-id').value = batchId;
+    if (addr && batchId) setStatus('info', `Loaded Contract and Batch ID: ${batchId} from QR`);
+  });
+
+  function setStatus(type, msg) {
+    const el = document.getElementById('status');
+    el.className = type;
+    el.innerHTML = type === 'loading' ? `<span class="blink">▌</span> ${msg}` : msg;
+  }
+
+  function toggleRaw() {
+    const el = document.getElementById('raw-output');
+    el.classList.toggle('visible');
+    document.getElementById('raw-toggle').textContent = el.classList.contains('visible') ? '{ } Hide Raw' : '{ } Raw Output';
+  }
+
+  function formatValue(val) {
+    if (val === null || val === undefined) return '—';
+    return String(val);
+  }
+
+  async function rpcCall(rpcUrl, method, params) {
+    const res = await fetch(rpcUrl, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ jsonrpc: '2.0', id: 1, method, params })
+    });
+    if (!res.ok) throw new Error(`HTTP ${res.status}: ${res.statusText}`);
+    const json = await res.json();
+    if (json.error) throw new Error(json.error.message || JSON.stringify(json.error));
+    return json.result;
+  }
+
+  async function ethCall(rpcUrl, to, data) { return rpcCall(rpcUrl, 'eth_call', [{ to, data }, 'latest']); }
+
+  async function readContract() {
+    const btn = document.getElementById('read-btn');
+    const contractAddress = document.getElementById('contract-address').value.trim();
+    const abiRaw = document.getElementById('abi-input').value.trim();
+    const batchIdStr = document.getElementById('batch-id').value.trim();
+    const netSelect = document.getElementById('network-select');
+    const rpcUrl = netSelect.value === 'custom' ? document.getElementById('custom-rpc').value.trim() : netSelect.value;
+
+    if (!contractAddress || !ethers.utils.isAddress(contractAddress)) { setStatus('error', 'Valid contract address required.'); return; }
+    if (!rpcUrl) { setStatus('error', 'RPC URL required.'); return; }
+
+    btn.disabled = true;
+    setStatus('loading', 'Connecting to Polygon network…');
+    document.getElementById('results').classList.remove('visible');
+    document.getElementById('raw-output').classList.remove('visible');
+
+    try {
+      const iface = new ethers.utils.Interface(JSON.parse(abiRaw));
+      const readableFns = [];
+      for (const fragment of iface.fragments) {
+        if (fragment.type === 'function' && (fragment.stateMutability === 'view' || fragment.stateMutability === 'pure')) {
+          if (fragment.inputs.length === 0 || (fragment.inputs.length === 1 && batchIdStr !== "")) {
+            readableFns.push(fragment);
+          }
+        }
+      }
+
+      if (readableFns.length === 0) { setStatus('error', 'No valid queries. Ensure Batch ID is entered.'); btn.disabled = false; return; }
+
+      const results = {}; const errors = {};
+      await Promise.allSettled(readableFns.map(async (fn) => {
+        try {
+          const args = fn.inputs.length === 1 ? [batchIdStr] : [];
+          const raw = await ethCall(rpcUrl, contractAddress, iface.encodeFunctionData(fn.name, args));
+          const decoded = iface.decodeFunctionResult(fn.name, raw);
+          results[fn.name] = decoded.length === 1 ? decoded[0] : decoded;
+        } catch (e) { errors[fn.name] = e.message || 'Call failed'; }
+      }));
+
+      const grid = document.getElementById('result-grid');
+      grid.innerHTML = '';
+
+      for (const fn of readableFns) {
+        const cell = document.createElement('div');
+        cell.className = 'result-cell';
+        const key = document.createElement('div');
+        key.className = 'result-key';
+        key.textContent = fn.name;
+        cell.appendChild(key);
+        const val = document.createElement('div');
+        val.className = 'result-val';
+
+        if (fn.name in errors) {
+          val.style.color = 'var(--red)'; val.style.fontSize = '0.75rem'; val.textContent = '⚠ ' + errors[fn.name];
+          cell.appendChild(val); grid.appendChild(cell);
+        } else {
+          const rawResult = results[fn.name];
+          let parsedJson = null;
+
+          if (typeof rawResult === 'string') {
+            try { 
+              // Clean any potential trailing garbage from copy/paste issues
+              parsedJson = JSON.parse(rawResult.trim()); 
+            } catch (e) { /* Standard String */ }
+          }
+
+          if (parsedJson && typeof parsedJson === 'object') {
+            // It's JSON! Let's build a clean, simple HTML table
+            cell.style.gridColumn = "1 / -1"; 
+            cell.style.background = "transparent";
+            cell.style.padding = "0";
+            
+            const root = parsedJson.digital_product_passport || parsedJson;
+            let tableHtml = `<div style="margin-bottom: 1rem; color: var(--green); font-family: var(--mono); text-transform: uppercase;">✓ Valid Digital Product Passport Detected</div>`;
+            tableHtml += `<table style="width: 100%; border-collapse: collapse; font-size: 0.85rem; font-family: var(--sans);">`;
+
+            function buildRows(obj) {
+              for (const itemKey in obj) {
+                const itemVal = obj[itemKey];
+                const cleanKey = itemKey.replace(/_/g, ' ').replace(/\b\w/g, l => l.toUpperCase());
+
+                if (itemVal !== null && typeof itemVal === 'object' && !Array.isArray(itemVal)) {
+                  // This is a nested category (like 'dimensions' inside 'performance_specifications')
+                  tableHtml += `<tr><td colspan="2" style="padding: 16px 8px 6px 0; font-family: var(--mono); font-weight: bold; color: var(--amber); border-bottom: 1px solid var(--border); text-transform: uppercase;">${cleanKey}</td></tr>`;
+                  buildRows(itemVal);
+                } else {
+                  // This is a standard key-value row
+                  tableHtml += `<tr>
+                    <td style="padding: 8px 12px 8px 0; border-bottom: 1px solid rgba(30, 42, 58, 0.5); color: var(--muted); vertical-align: top; width: 40%;">${cleanKey}</td>
+                    <td style="padding: 8px 0; border-bottom: 1px solid rgba(30, 42, 58, 0.5); color: #e8f4ff; word-break: break-word;">${itemVal}</td>
+                  </tr>`;
+                }
+              }
+            }
+
+            buildRows(root);
+            tableHtml += `</table>`;
+            val.innerHTML = tableHtml;
+
+          } else {
+            // Not JSON, render standard text
+            val.textContent = formatValue(rawResult);
+          }
+          cell.appendChild(val);
+          grid.appendChild(cell);
+        }
+      }
+
+      document.getElementById('raw-pre').textContent = JSON.stringify(results, null, 2);
+      document.getElementById('results').classList.add('visible');
+      document.getElementById('raw-toggle').style.display = 'inline-block';
+      setStatus('ok', `✓ Data retrieved successfully.`);
+
+    } catch (err) { setStatus('error', 'Error: ' + err.message); } finally { btn.disabled = false; }
+  }
+</script>
+</body>
+</html>
